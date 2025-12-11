@@ -1,0 +1,85 @@
+boat:
+   name: skiff
+   length: 8.0
+   mass: 14.0
+   inertia_y: 60.0
+   cg_z: 0.2 # height measured from the bottom of the hull
+   sliding_seat_z: 0.2  # height measured from the bottom of the hull
+   sliding_seat_dz: 0.01 # height difference between catch and release
+
+    
+   oarlock_length: 0.045 # distance between the center of the sleeve and the oarlock_pin
+   oarlock_width: 0.03
+   
+   oarlock_pin_1:
+     x: -0.03
+     y: 0.8 # portside => > 0
+     z: 0.42 # height measured at the center of the sleeve height from the bottom of the hull
+     
+   foot_stretcher_1:
+     angle: 45.0
+     y_heel: 0.06 # portside => >0
+     z_heel2top_of_the_seat: 0.14  # heel depth (https://rowingcoach.app/en/rigging)
+   
+   hydrostatic_database: skiff_hydrostatic_database.csv
+   
+   
+   
+oars_1:       
+   name: C2
+   length: 2.89 
+   mass: 2.0 
+   d_oarlock_cg: 0.7
+   inboard: 0.89
+   blade:
+     length: 0.45
+     surface: 0.0945
+     shaft_angle: 10.0    
+   # given the approach used for the rower, the model of flexibility follows the approach given in the Robert's thesis (figure 7.6)
+   # a correction of the sweep angle should be done a posteriori due to the curvature of the shaft at the sleeve to have the effective sweep angle which can be measured in situ
+   shaft:
+     linear_stiffness: 3177.0 # 3424
+     angular_stiffness: 2596.0 # 2948
+
+   
+rowers:
+
+   stroke_rate: 30. # strokes/minutes
+   drive2recovery_ratio: 0.666 # => t_release=1/(1+1/drive2recovery_ratio)
+        
+   rower_1:
+   
+     yaml_file: rower_default_S2R.yaml
+ 
+     settings:
+     
+       release_handle_handle_distance: 0.22
+       release_handle_trunk_distance: 0.1
+       
+    
+     style:
+    
+       legs:
+         a_sig: 0. # 0.0 2.0
+         k_drive: -0.5 # 0.0 0.5
+         k_recovery: -1.0
+         catch_angle: 0.0 # leg (tibia) angle (in degree) relative to vertical in the catch position
+         
+       trunk:
+         a_sig: 0.0
+         k_drive: -1.0
+         k_recovery: -0.0
+         catch_angle: -30. # trunk angle (in degree) relative to vertical in the catch position         
+         release_angle: 20. # trunk angle (in degree) relative to vertical in the release position
+         catch_hip_shoulder_pelvis_angle: 10.0
+         release_hip_shoulder_pelvis_angle: 2.0
+         catch_abdomen_thorax_angle: 10.0
+         release_abdomen_thorax_angle: 2.0
+         
+       arms:
+         a_sig: -1.
+         k_drive: -1.5
+         k_recovery: 0.0
+
+         
+

@@ -1,0 +1,72 @@
+# =============================
+# Yaml Input file for one rower
+# =============================
+
+rower_info:
+    name: Rower
+    mass: 70.0 # kg
+    height: 1.85 # m
+    hand_width: 0.09 # m
+    wrist2handle_length: 0.09 # m 
+    shoulder2shoulder_ratio: 0.245  # Plagenhoef1983.pdf p.176, Winter2009.pdf gives 0.259 but Plagenhoef1983.pdf specifies gleno-hum which is more what we want here
+    hip2hip_ratio: 0.115 # Plagenhoef1983.pdf p.176
+    seat2hip_ratio: 0.044 # vertical distance between the seat height and the hips' height over the rower height
+    
+rower_segment_info:
+
+    #segment_template: # source Winter2009.pdf p.83,86 / Plagenhoef1983.pdf p.172
+    #    length: 1.0 # ratio length of the segment / rower height
+    #    mass: 1.0 # ratio mass of the segment / rower mass
+    #                                         
+    #    cg: 0.5 # ratio ( center of gravity - proximal or distal end ) / segment length
+    #            # choice of proximal or distal is done here according to the convention 
+    #            # that the reference position of the rower is lying with hand and head directed to positive x-axis
+    #             
+    #    rgyr: 1.0 # ratio radius of gyration at CG / segment length
+        
+    foot:
+        length: 0.039 # = ankle height (<=> length in the x-direction when the body lies along the x-axis)
+        mass: 0.0145 # to be multiplied by 2 !
+        cg: 0.5
+        rgyr: 1.425 # 0.475*3=1.425 , 3 is the ratio   foot size / ankle height chosen in the code
+    leg:
+        length: 0.246
+        mass: 0.0465 # to be multiplied by 2 !
+        cg: 0.567 # distal 
+        rgyr: 0.302
+    thigh:
+        length: 0.245
+        mass: 0.100 # to be multiplied by 2 !
+        cg: 0.567
+        rgyr: 0.323
+    pelvis:
+        length: 0.093 # Plagenhoef1983.pdf p.176
+        mass: 0.142
+        cg: 0.5
+        rgyr: 0.3
+    abdomen:
+        length: 0.081 # Plagenhoef1983.pdf p.176
+        mass: 0.139
+        cg: 0.5
+        rgyr: 0.3
+    thorax:
+        length: 0.127 # Plagenhoef1983.pdf p.176
+        mass: 0.216
+        cg: 0.5
+        rgyr: 0.3
+    neck_head: # shoulder to top of the head
+        length: 0.182
+        mass: 0.181
+        cg: 0.5
+        rgyr: 0.3
+    upper_arm:
+        length: 0.136 # Winter2009.pdf gives 0.186 but it leads to too long span (see http://villemin.gerard.free.fr/Biologie/CorpsPro.htm#approche)
+        mass: 0.0  # to be multiplied by 2 !
+        cg: 0.5
+        rgyr: 0.           
+    forearm_hand:
+        length: 0.2 # ratio length between elbow and mid-hand / rower height (0.146+0.108/2)
+        mass: 0.0  # to be multiplied by 2 !
+        cg: 0.5
+        rgyr: 0.
+
