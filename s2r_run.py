@@ -1,23 +1,12 @@
-import os
-import sys
-import datetime
-import numpy as np
 import argparse
+import sys
 from boat_oars_rower_s_system import BOR_system
-
-import matplotlib.pyplot as plt
-from mpl_toolkits.mplot3d import Axes3D
-from matplotlib.animation import FuncAnimation, FFMpegWriter
-from mpl_toolkits.mplot3d.art3d import Line3DCollection
-import matplotlib.cm as cm
-
 import math
-import csv
 
 
 
 # ============================================================
-#   CLEAN FINAL CLASS FOR GUI — CORRECT, PHYSICS-CONSISTENT
+#   THIS CLASS IS FOR GUI — PHYSICS-CONSISTENT
 # ============================================================
 class S2RSimulation:
     """
@@ -105,171 +94,29 @@ class S2RSimulation:
         dt = self.bor.timestep_dtc
 
         return frames, dt
-
-    # ------------------------------------------------------------
-    def generate_csv(self, params):
-        """
-        Produces ONE CSV for entire stroke:
-        time, segment_name, x1,y1,z1, x2,y2,z2
-        """
-
-        # Reset clean BOR system before run
-        self._load_bor()
-        self._apply_parameters(params)
-
-        # >>> Perform full stroke and capture segments
-        v_moy, frames = self.bor.solv_Newton_law_one_stroke(save=True)
-
-        # Get dt
-        dt = self.bor.timestep_dtc
-
-        # ---------------------------------------------------
-        # Prepare CSV directory
-        # ---------------------------------------------------
-        data_dir = os.path.join(os.getcwd(), "data")
-        os.makedirs(data_dir, exist_ok=True)
-
-        timestamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M")
-        base_name = f"data_{timestamp}.csv"
-        filepath = os.path.join(data_dir, base_name)
-
-        # Handle duplicates: add (1), (2), ...
-        n = 1
-        while os.path.exists(filepath):
-            filepath = os.path.join(
-                data_dir, f"data_{timestamp}({n}).csv"
-            )
-            n += 1
-
-        # ---------------------------------------------------
-        # WRITE CSV
-        # ---------------------------------------------------
-        with open(filepath, "w", newline="") as f:
-            writer = csv.DictWriter(
-                f,
-                fieldnames=[
-                    "time",
-                    "segment",
-                    "x1","y1","z1",
-                    "x2","y2","z2"
-                ]
-            )
-            writer.writeheader()
-
-            time_t = 0.0
-            for frame in frames:
-                for name, (p1, p2) in frame.items():
-                    writer.writerow({
-                        "time": time_t,
-                        "segment": name,
-                        "x1": p1[0], "y1": p1[1], "z1": p1[2],
-                        "x2": p2[0], "y2": p2[1], "z2": p2[2],
-                    })
-                time_t += dt
-
-        return filepath
-
-
+    
 
 # ============================================================
-#  EVERYTHING BELOW THIS LINE = ORIGINAL FILE, UNCHANGED
+#   CLI ENTRY POINT
 # ============================================================
 
-def init():
-    return lines
+def main():
+    parser = argparse.ArgumentParser(description="S2R Rowing Simulation")
+    parser.add_argument("yaml", help="Simulation YAML file (e.g. sim.yaml)")
+    parser.add_argument("--gui", action="store_true", help="Launch graphical interface")
 
-def update(frame):
-    global lines
-    for line in lines:
-        line.remove()
-    lines = []
+    args = parser.parse_args()
 
-    segments = segments_GUI[frame]
-    i = 0
-    for name, seg in segments.items():
-        i += 1
-        (x1, y1, z1), (x2, y2, z2) = seg
-        c = colors_palette[i % len(colors_palette)]
-        line, = ax.plot([x1, x2], [y1, y2], [z1, z2], color=c, lw=2)
-        lines.append(line)
-
-    ax.set_title(f"Segments 3D — Frame {frame+1}")
-    return lines
-
+    if args.gui:
+        from gui.main_gui import launch_gui
+        launch_gui(args.yaml)
+    else:
+        print("Running headless simulation...")
+        sim = S2RSimulation(args.yaml)
+        params = sim.get_initial_parameters()
+        frames, dt = sim.run_simulation(params)
+        print(f"Simulation completed: {len(frames)} frames, dt = {dt:.5f}s")
 
 
 if __name__ == "__main__":
-    print("""
-    S2R           o    o    o    o
-               /\/) /\/) /\/) /\/)
-        ______/__/_/__/_/__/_/__/______     
-    -~-~ `---/----/----/----/-------'  -~-~
-     -~-~-~-~  -~-~  -~-~-~-~    Version : {0} 
-    \n\n""")
-    
-    
-    def arg_parse_args():
-        parser = argparse.ArgumentParser()
-        parser.add_argument("-gui","--gui",
-                            action="store_true",
-                            help="active the Graphical User Interface")
-        
-        parser.add_argument('yaml_sim_file',
-                            help="the name of the simulation yaml file necessary to run S2R you have to launch S2R from the path of the sim_file.yaml")
-
-        return parser.parse_args()
-    
-    args = arg_parse_args()
-
-    if os.path.isfile(args.yaml_sim_file):      
-        bor = BOR_system(yaml_sim_file=args.yaml_sim_file)
-    else:
-        print(
-        'ERROR : invalid yaml_sim_file, you must give the name of the simulation yaml file, you have to launch S2R from the path of the sim_file.yaml.')
-        sys.exit()
-        
-    
-    ################        
-    # run simulation
-    ################
-    bor.compute_mass()
-    bor.init_pos()
-    bor.update_rowers_pos()
-    
-    
-    if (args.gui):
-        print("Launch the GUI !")
-    
-
-    v_moy, segments_GUI = bor.solv_Newton_law_one_stroke(save=False)
-    v_moy, segments_GUI = bor.solv_Newton_law_one_stroke(save=True)
-    
-
-    print("v_moy", v_moy)
-
-    
-    if (args.gui):
-       
-        lines = []
- 
-        fig = plt.figure()
-        ax = fig.add_subplot(111, projection='3d')
-        ax.set_xlim(-2, 2)
-        ax.set_ylim(-2, 2)
-        ax.set_zlim(-2, 2)
-        ax.set_box_aspect([1, 1, 1])
-        ax.set_title("Segments 3D")
-
-        max_segments = 20
-        colors_palette = cm.plasma(np.linspace(0, 1, max_segments))
-    
-        ani = FuncAnimation(fig, update, frames=len(segments_GUI),
-                            init_func=init, interval=500, blit=False)
-
-        writer = FFMpegWriter(fps=30, metadata={'test':'anim'})
-        ani.save("animation.mp4", writer=writer)
-        plt.show()
-
-        
-    
-    print("End s2r_run")
+    main()

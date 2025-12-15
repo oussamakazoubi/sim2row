@@ -1,6 +1,4 @@
-import sys, os
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-
+import sys
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget,
     QVBoxLayout, QHBoxLayout, QGridLayout,
@@ -10,10 +8,10 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt, QTimer
 
-from viewer_3d import Viewer3D
+from gui.viewer_3d import Viewer3D
     # The 3D OpenGL viewer used for displaying the animation
 from s2r_run import S2RSimulation
-    # Simulation backend providing physics, frames, and CSV export
+    # Simulation backend providing physics and frames
 
 
 class MainWindow(QMainWindow):
@@ -25,13 +23,12 @@ class MainWindow(QMainWindow):
     • Display controls for adjusting biomechanical rowing parameters.
     • Run the physical simulation via `S2RSimulation`.
     • Display animation frames inside the OpenGL 3D viewer.
-    • Export simulation data (segments + sweep angle evolution) to CSV.
 
     The GUI NEVER interacts directly with BOR_system.  
     All communication goes through S2RSimulation.
     """
 
-    def __init__(self):
+    def __init__(self, yaml_file):
         """Initialize the main window, UI layout, widgets, and signal bindings."""
         super().__init__()
         self.setWindowTitle("S2R – Rower Simulator")
@@ -40,7 +37,7 @@ class MainWindow(QMainWindow):
         # ------------------------------
         # Simulation Backend Initialization
         # ------------------------------
-        self.sim = S2RSimulation("sim.yaml")      # backend handles physics and setup
+        self.sim = S2RSimulation(yaml_file)      # backend handles physics and setup
         initial = self.sim.get_initial_parameters()  # GUI defaults extracted from BOR
 
         # ------------------------------
@@ -120,9 +117,7 @@ class MainWindow(QMainWindow):
         self.btn_apply.setFixedHeight(40)
         left_layout.addWidget(self.btn_apply)
 
-        self.btn_export_csv = QPushButton("Generate CSV Data")
-        self.btn_export_csv.setFixedHeight(40)
-        left_layout.addWidget(self.btn_export_csv)
+
 
         # ------------------------------------------------------------
         # PLAYBACK CONTROLS
@@ -170,7 +165,6 @@ class MainWindow(QMainWindow):
         # SIGNAL CONNECTIONS
         # ============================================================
         self.btn_apply.clicked.connect(self.confirm_parameters)
-        self.btn_export_csv.clicked.connect(self.export_csv)
 
         self.btn_play.clicked.connect(self.viewer.play)
         self.btn_pause.clicked.connect(self.viewer.pause)
@@ -218,7 +212,7 @@ class MainWindow(QMainWindow):
             self.a_sig_trunk, self.k_drive_trunk, self.k_recovery_trunk, self.trunk_catch_Zangle,
             self.a_sig_arms, self.k_drive_arms, self.k_recovery_arms, self.shoulder_elbow_Zangle,
             self.btn_apply, self.btn_play, self.btn_pause, self.btn_reset,
-            self.checkbox_loop, self.btn_export_csv
+            self.checkbox_loop
         ]
         for w in widgets:
             w.setEnabled(enabled)
@@ -302,33 +296,14 @@ class MainWindow(QMainWindow):
 
         QTimer.singleShot(100, run)
 
-    # ======================================================================
-    # CSV EXPORT
-    # ======================================================================
-
-    def export_csv(self):
-        """
-        Generate a CSV file containing:
-            • time (s)
-            • sweep angle evolution (rad)
-            • flattened segment coordinates for each timestep
-
-        The file is saved in /data with an automatic timestamp.
-        """
-        params = self.collect_params()
-
-        try:
-            path = self.sim.generate_csv(params)
-            QMessageBox.information(self, "CSV Generated", f"Saved to:\n{path}")
-        except Exception as e:
-            QMessageBox.critical(self, "CSV Error", str(e))
+    
 
 
 # ======================================================================
 # MAIN EXECUTION
 # ======================================================================
-if __name__ == "__main__":
+def launch_gui(yaml_file):
     app = QApplication(sys.argv)
-    window = MainWindow()
+    window = MainWindow(yaml_file)
     window.show()
     sys.exit(app.exec_())
