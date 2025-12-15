@@ -3,9 +3,9 @@ import sys
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget,
     QVBoxLayout, QHBoxLayout, QGridLayout,
-    QLabel, QDoubleSpinBox, QPushButton,
-    QGroupBox, QCheckBox, QProgressDialog,
-    QMessageBox
+    QLabel, QDoubleSpinBox, QSpinBox,
+    QPushButton, QGroupBox, QCheckBox,
+    QProgressDialog, QMessageBox
 )
 from PyQt5.QtCore import Qt, QTimer
 
@@ -21,11 +21,11 @@ class MainWindow(QMainWindow):
     ----------------
     • Provide user controls for rowing style parameters
     • Launch and manage simulations through S2RSimulation
-    • Control playback and visualization via Viewer3D
+    • Control playback, speed, and frame stepping via Viewer3D
     """
 
     def __init__(self, yaml_file):
-        """Initialize the main window, widgets, layouts, and signals."""
+        """Initialize the main window, widgets, layouts, and signal bindings."""
         super().__init__()
 
         self.setWindowTitle("S2R – Rower Simulator")
@@ -55,7 +55,9 @@ class MainWindow(QMainWindow):
         global_box = QGroupBox("Global")
         global_layout = QVBoxLayout()
 
-        self.cadence = self.add_spinbox("Cadence (spm)", initial["cadence"], global_layout)
+        self.cadence = self.add_spinbox(
+            "Cadence (spm)", initial["cadence"], global_layout
+        )
 
         self.anim_duration_label = QLabel("Animation duration (s): 0.00")
         self.anim_frequency_label = QLabel("Animation frequency (Hz): 0.00")
@@ -144,16 +146,36 @@ class MainWindow(QMainWindow):
         play_layout.addLayout(transport_layout)
 
         # ------------------------------------------------------------
+        # FRAME STEPPING CONTROLS
+        # ------------------------------------------------------------
+        step_box = QGroupBox("Frame stepping")
+        step_layout = QHBoxLayout()
+
+        self.btn_step_back = QPushButton("⏮")
+        self.btn_step_forward = QPushButton("⏭")
+
+        self.step_spin = QSpinBox()
+        self.step_spin.setMinimum(1)
+        self.step_spin.setMaximum(10_000)
+        self.step_spin.setValue(1)
+
+        step_layout.addWidget(self.btn_step_back)
+        step_layout.addWidget(QLabel("Frames"))
+        step_layout.addWidget(self.step_spin)
+        step_layout.addWidget(self.btn_step_forward)
+        step_layout.addStretch()
+
+        step_box.setLayout(step_layout)
+        play_layout.addWidget(step_box)
+
+        # ------------------------------------------------------------
         # SPEED CONTROLS
         # ------------------------------------------------------------
-        speed_layout = QHBoxLayout()
-        speed_layout.addWidget(QLabel("Speed (×)"))
+        speed_box = QGroupBox("Speed")
+        speed_layout = QVBoxLayout()
 
-        for value in [0.25, 0.5, 1.0, 1.25, 1.5, 2.0]:
-            btn = QPushButton(f"{value:g}×")
-            btn.setFixedWidth(55)
-            btn.clicked.connect(lambda _, v=value: self.speed_spin.setValue(v))
-            speed_layout.addWidget(btn)
+        speed_top = QHBoxLayout()
+        speed_top.addWidget(QLabel("Multiplier (×)"))
 
         self.speed_spin = QDoubleSpinBox()
         self.speed_spin.setRange(0.1, 5.0)
@@ -161,11 +183,24 @@ class MainWindow(QMainWindow):
         self.speed_spin.setSingleStep(0.05)
         self.speed_spin.setValue(1.0)
 
-        speed_layout.addWidget(self.speed_spin)
-        speed_layout.addStretch()
-        play_layout.addLayout(speed_layout)
+        speed_top.addWidget(self.speed_spin)
+        speed_top.addStretch()
+        speed_layout.addLayout(speed_top)
 
-        # Loop checkbox (below speed)
+        preset_layout = QGridLayout()
+        presets = [0.25, 0.5, 1.0, 1.25, 1.5, 2.0]
+
+        for i, value in enumerate(presets):
+            btn = QPushButton(f"{value:g}×")
+            btn.setFixedWidth(55)
+            btn.clicked.connect(lambda _, v=value: self.speed_spin.setValue(v))
+            preset_layout.addWidget(btn, i // 3, i % 3)
+
+        speed_layout.addLayout(preset_layout)
+        speed_box.setLayout(speed_layout)
+        play_layout.addWidget(speed_box)
+
+        # Loop checkbox
         self.checkbox_loop = QCheckBox("Loop animation")
         self.checkbox_loop.setChecked(True)
         play_layout.addWidget(self.checkbox_loop)
@@ -198,6 +233,13 @@ class MainWindow(QMainWindow):
         self.btn_pause.clicked.connect(self.viewer.pause)
         self.btn_reset.clicked.connect(self.viewer.reset)
 
+        self.btn_step_forward.clicked.connect(
+            lambda: self.viewer.step_forward(self.step_spin.value())
+        )
+        self.btn_step_back.clicked.connect(
+            lambda: self.viewer.step_backward(self.step_spin.value())
+        )
+
         self.checkbox_loop.stateChanged.connect(
             lambda state: setattr(self.viewer, "loop_enabled", bool(state))
         )
@@ -222,23 +264,17 @@ class MainWindow(QMainWindow):
         return spin
 
     def collect_params(self):
-        """
-        Collect all GUI parameters into a dictionary suitable for
-        S2RSimulation.run_simulation().
-        """
+        """Collect GUI parameters for S2RSimulation."""
         return {
             "cadence": self.cadence.value(),
-
             "a_sig_legs": self.a_sig_legs.value(),
             "k_drive_legs": self.k_drive_legs.value(),
             "k_recovery_legs": self.k_recovery_legs.value(),
             "leg_catch_Zangle": self.leg_catch_Zangle.value(),
-
             "a_sig_trunk": self.a_sig_trunk.value(),
             "k_drive_trunk": self.k_drive_trunk.value(),
             "k_recovery_trunk": self.k_recovery_trunk.value(),
             "trunk_catch_Zangle": self.trunk_catch_Zangle.value(),
-
             "a_sig_arms": self.a_sig_arms.value(),
             "k_drive_arms": self.k_drive_arms.value(),
             "k_recovery_arms": self.k_recovery_arms.value(),
@@ -248,12 +284,9 @@ class MainWindow(QMainWindow):
     def set_controls_enabled(self, enabled: bool):
         """Enable or disable all interactive widgets."""
         widgets = [
-            self.cadence,
-            self.a_sig_legs, self.k_drive_legs, self.k_recovery_legs, self.leg_catch_Zangle,
-            self.a_sig_trunk, self.k_drive_trunk, self.k_recovery_trunk, self.trunk_catch_Zangle,
-            self.a_sig_arms, self.k_drive_arms, self.k_recovery_arms, self.shoulder_elbow_Zangle,
             self.btn_apply, self.btn_play, self.btn_pause, self.btn_reset,
-            self.checkbox_loop, self.speed_spin
+            self.btn_step_forward, self.btn_step_back,
+            self.checkbox_loop, self.speed_spin, self.step_spin
         ]
         for w in widgets:
             w.setEnabled(enabled)
@@ -279,20 +312,8 @@ class MainWindow(QMainWindow):
         def run():
             try:
                 frames, dt = self.sim.run_simulation(params)
-
-                total_time = len(frames) * dt
-                frequency = 1.0 / dt
-
-                self.anim_duration_label.setText(
-                    f"Animation duration (s): {total_time:.3f}"
-                )
-                self.anim_frequency_label.setText(
-                    f"Animation frequency (Hz): {frequency:.3f}"
-                )
-
                 self.viewer.load_animation(frames, dt)
                 self.viewer.loop_enabled = self.checkbox_loop.isChecked()
-
             except Exception as e:
                 QMessageBox.critical(
                     self,
@@ -307,9 +328,6 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(100, run)
 
 
-# ======================================================================
-# GUI ENTRY POINT
-# ======================================================================
 def launch_gui(yaml_file):
     """Launch the Qt GUI application."""
     app = QApplication(sys.argv)

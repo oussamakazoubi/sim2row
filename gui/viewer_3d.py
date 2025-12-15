@@ -14,9 +14,9 @@ class Viewer3D(QWidget):
     Design principles
     -----------------
     • Visualization-only component (no physics, no solver logic)
-    • Uses continuous simulated time to avoid frame discontinuities
+    • Continuous simulated time for smooth playback
     • Playback speed affects future time progression only
-    • Safe for live speed changes during playback
+    • Frame stepping is deterministic and pauses playback
     """
 
     def __init__(self, parent=None):
@@ -52,14 +52,14 @@ class Viewer3D(QWidget):
         # ============================================================
         # Playback state
         # ============================================================
-        self.speed = 1.0              # Playback speed multiplier
+        self.speed = 1.0
         self.loop_enabled = False
 
         # Continuous time tracking
-        self.sim_time = 0.0           # Simulated time (seconds)
-        self.last_real_time = None    # Last real timestamp (perf_counter)
+        self.sim_time = 0.0
+        self.last_real_time = None
 
-        self.is_paused = False
+        self.is_paused = True
         self.has_printed_time = False
 
         # ============================================================
@@ -112,8 +112,7 @@ class Viewer3D(QWidget):
 
         self.is_paused = False
         self.last_real_time = time.perf_counter()
-
-        self.timer.start(5)  # ~200 Hz visual refresh
+        self.timer.start(5)  # ~200 Hz refresh
 
     # ------------------------------------------------------------------
 
@@ -136,7 +135,7 @@ class Viewer3D(QWidget):
         """
         self.timer.stop()
 
-        self.is_paused = False
+        self.is_paused = True
         self.last_real_time = None
         self.has_printed_time = False
 
@@ -149,6 +148,53 @@ class Viewer3D(QWidget):
 
         self.segment_items.clear()
 
+        if self.total_frames > 0:
+            self.draw_segments(self.frames[self.current_frame])
+
+    # ------------------------------------------------------------------
+    # FRAME STEPPING
+    # ------------------------------------------------------------------
+
+    def step_forward(self, n_frames=1):
+        """
+        Advance the animation by a fixed number of frames.
+
+        Playback is paused automatically.
+        """
+        if self.total_frames == 0:
+            return
+
+        self.pause()
+
+        self.current_frame = min(
+            self.current_frame + n_frames,
+            self.total_frames - 1
+        )
+
+        self.sim_time = self.current_frame * self.dt
+        self.draw_segments(self.frames[self.current_frame])
+
+    # ------------------------------------------------------------------
+
+    def step_backward(self, n_frames=1):
+        """
+        Rewind the animation by a fixed number of frames.
+
+        Playback is paused automatically.
+        """
+        if self.total_frames == 0:
+            return
+
+        self.pause()
+
+        self.current_frame = max(
+            self.current_frame - n_frames,
+            0
+        )
+
+        self.sim_time = self.current_frame * self.dt
+        self.draw_segments(self.frames[self.current_frame])
+
     # ==================================================================
     # FRAME UPDATE LOGIC
     # ==================================================================
@@ -156,10 +202,6 @@ class Viewer3D(QWidget):
     def update_frame(self):
         """
         Advance simulated time continuously and update the scene.
-
-        • Simulated time integrates real time * speed
-        • Speed changes affect future motion only
-        • No frame discontinuities occur
         """
         if self.total_frames == 0 or self.is_paused:
             return
@@ -170,29 +212,18 @@ class Viewer3D(QWidget):
             self.last_real_time = now
             return
 
-        # Real-time delta
         dt_real = now - self.last_real_time
         self.last_real_time = now
 
-        # Advance simulated time continuously
         self.sim_time += dt_real * self.speed
-
         frame_index = int(self.sim_time / self.dt)
 
-        # Looping behavior
         if self.loop_enabled:
             frame_index %= self.total_frames
         else:
             if frame_index >= self.total_frames:
                 self.timer.stop()
-
-                physical_time = self.total_frames * self.dt
-                if not self.has_printed_time:
-                    print(
-                        f"\nREAL animation ended\n"
-                        f"PHYSICAL simulated time: {physical_time:.3f} s\n"
-                    )
-                    self.has_printed_time = True
+                self.is_paused = True
                 return
 
         self.current_frame = frame_index
@@ -203,17 +234,15 @@ class Viewer3D(QWidget):
     # ==================================================================
 
     def get_segment_color(self, name):
-        """
-        Return RGBA color for a segment based on its semantic role.
-        """
+        """Return RGBA color for a segment based on its semantic role."""
         lname = name.lower()
 
-        if "oar" in lname or "blade" in lname or "handle" in lname:
-            return (1.0, 0.0, 0.0, 1.0)    # Oars: red
-        if "boat" in lname or "hull" in lname or "axis" in lname:
-            return (0.0, 0.7, 0.0, 1.0)    # Boat: green
+        if any(k in lname for k in ("oar", "blade", "handle")):
+            return (1.0, 0.0, 0.0, 1.0)
+        if any(k in lname for k in ("boat", "hull", "axis")):
+            return (0.0, 0.7, 0.0, 1.0)
 
-        return (1.0, 1.0, 1.0, 1.0)        # Rower body: white
+        return (1.0, 1.0, 1.0, 1.0)
 
     # ------------------------------------------------------------------
 
