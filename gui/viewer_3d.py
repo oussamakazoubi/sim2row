@@ -14,13 +14,14 @@ class Viewer3D(QWidget):
     Design principles
     -----------------
     • Visualization-only component (no physics, no solver logic)
-    • Continuous simulated time for smooth playback
+    • Continuous simulated time ensures smooth playback
     • Playback speed affects future time progression only
     • Frame stepping is deterministic and pauses playback
+    • Looping behavior is consistent for both playback and stepping
     """
 
     def __init__(self, parent=None):
-        """Initialize the OpenGL viewer and playback system."""
+        """Initialize the OpenGL viewer, rendering objects, and playback state."""
         super().__init__(parent)
 
         # ============================================================
@@ -35,7 +36,7 @@ class Viewer3D(QWidget):
         self.view.setCameraPosition(distance=5, elevation=20, azimuth=30)
         self.layout.addWidget(self.view)
 
-        # Ground reference grid
+        # Ground reference grid (purely visual, no physical meaning)
         grid = gl.GLGridItem()
         grid.setSize(6, 6)
         grid.setSpacing(0.5, 0.5)
@@ -44,18 +45,18 @@ class Viewer3D(QWidget):
         # ============================================================
         # Animation data
         # ============================================================
-        self.frames = []
-        self.dt = 0.02
+        self.frames = []             # List of frames (dict of segments)
+        self.dt = 0.02               # Physical timestep (seconds)
         self.total_frames = 0
         self.current_frame = 0
 
         # ============================================================
         # Playback state
         # ============================================================
-        self.speed = 1.0
-        self.loop_enabled = False
+        self.speed = 1.0             # Playback speed multiplier
+        self.loop_enabled = False    # Looping applies to playback AND stepping
 
-        # Continuous time tracking
+        # Continuous simulated time (seconds)
         self.sim_time = 0.0
         self.last_real_time = None
 
@@ -65,6 +66,7 @@ class Viewer3D(QWidget):
         # ============================================================
         # OpenGL segment objects
         # ============================================================
+        # Mapping: segment_name → GLLinePlotItem
         self.segment_items = {}
 
         # ============================================================
@@ -85,7 +87,6 @@ class Viewer3D(QWidget):
         ----------
         frames : list
             List of animation frames.
-
         dt : float
             Physical timestep between frames (seconds).
         """
@@ -112,7 +113,7 @@ class Viewer3D(QWidget):
 
         self.is_paused = False
         self.last_real_time = time.perf_counter()
-        self.timer.start(5)  # ~200 Hz refresh
+        self.timer.start(5)  # ~200 Hz visual refresh
 
     # ------------------------------------------------------------------
 
@@ -148,28 +149,33 @@ class Viewer3D(QWidget):
 
         self.segment_items.clear()
 
+        # Redraw first frame if available
         if self.total_frames > 0:
             self.draw_segments(self.frames[self.current_frame])
 
-    # ------------------------------------------------------------------
-    # FRAME STEPPING
-    # ------------------------------------------------------------------
+    # ==================================================================
+    # FRAME STEPPING (MANUAL NAVIGATION)
+    # ==================================================================
 
     def step_forward(self, n_frames=1):
         """
         Advance the animation by a fixed number of frames.
 
         Playback is paused automatically.
+        Looping behavior applies if enabled.
         """
         if self.total_frames == 0:
             return
 
         self.pause()
 
-        self.current_frame = min(
-            self.current_frame + n_frames,
-            self.total_frames - 1
-        )
+        if self.loop_enabled:
+            self.current_frame = (self.current_frame + n_frames) % self.total_frames
+        else:
+            self.current_frame = min(
+                self.current_frame + n_frames,
+                self.total_frames - 1
+            )
 
         self.sim_time = self.current_frame * self.dt
         self.draw_segments(self.frames[self.current_frame])
@@ -181,27 +187,35 @@ class Viewer3D(QWidget):
         Rewind the animation by a fixed number of frames.
 
         Playback is paused automatically.
+        Looping behavior applies if enabled.
         """
         if self.total_frames == 0:
             return
 
         self.pause()
 
-        self.current_frame = max(
-            self.current_frame - n_frames,
-            0
-        )
+        if self.loop_enabled:
+            self.current_frame = (self.current_frame - n_frames) % self.total_frames
+        else:
+            self.current_frame = max(
+                self.current_frame - n_frames,
+                0
+            )
 
         self.sim_time = self.current_frame * self.dt
         self.draw_segments(self.frames[self.current_frame])
 
     # ==================================================================
-    # FRAME UPDATE LOGIC
+    # FRAME UPDATE LOGIC (CONTINUOUS PLAYBACK)
     # ==================================================================
 
     def update_frame(self):
         """
         Advance simulated time continuously and update the scene.
+
+        • Real time is integrated into simulated time
+        • Speed affects future progression only
+        • Looping behavior applies if enabled
         """
         if self.total_frames == 0 or self.is_paused:
             return
@@ -234,15 +248,27 @@ class Viewer3D(QWidget):
     # ==================================================================
 
     def get_segment_color(self, name):
-        """Return RGBA color for a segment based on its semantic role."""
+        """
+        Assign RGBA colors to segments based on semantic role.
+
+        Color conventions
+        -----------------
+        • Oars / blades / handles → red
+        • Boat / hull / axes       → green
+        • Rower body segments      → white
+        """
         lname = name.lower()
 
+        # Oar system (high visibility)
         if any(k in lname for k in ("oar", "blade", "handle")):
-            return (1.0, 0.0, 0.0, 1.0)
-        if any(k in lname for k in ("boat", "hull", "axis")):
-            return (0.0, 0.7, 0.0, 1.0)
+            return (1.0, 0.0, 0.0, 1.0)  # Red
 
-        return (1.0, 1.0, 1.0, 1.0)
+        # Boat reference system
+        if any(k in lname for k in ("boat", "hull", "axis")):
+            return (0.0, 0.7, 0.0, 1.0)  # Green
+
+        # Rower body segments
+        return (1.0, 1.0, 1.0, 1.0)      # White
 
     # ------------------------------------------------------------------
 
@@ -261,6 +287,7 @@ class Viewer3D(QWidget):
             color = self.get_segment_color(name)
 
             if name not in self.segment_items:
+                # Create OpenGL line on first encounter
                 item = gl.GLLinePlotItem(
                     pos=pts,
                     width=3,
@@ -271,4 +298,8 @@ class Viewer3D(QWidget):
                 self.view.addItem(item)
                 self.segment_items[name] = item
             else:
-                self.segment_items[name].setData(pos=pts, color=color)
+                # Update existing line geometry and color
+                self.segment_items[name].setData(
+                    pos=pts,
+                    color=color
+                )

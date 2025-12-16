@@ -21,7 +21,8 @@ class MainWindow(QMainWindow):
     ----------------
     • Provide user controls for rowing style parameters
     • Launch and manage simulations through S2RSimulation
-    • Control playback, speed, and frame stepping via Viewer3D
+    • Control playback and visualization via Viewer3D
+    • Display simulation metadata (duration, frequency)
     """
 
     def __init__(self, yaml_file):
@@ -77,9 +78,9 @@ class MainWindow(QMainWindow):
         legs_box = QGroupBox("Style – Legs")
         legs_layout = QVBoxLayout()
 
-        self.a_sig_legs = self.add_spinbox("a_sig_legs", initial["a_sig_legs"], legs_layout)
-        self.k_drive_legs = self.add_spinbox("k_drive_legs", initial["k_drive_legs"], legs_layout)
-        self.k_recovery_legs = self.add_spinbox("k_recovery_legs", initial["k_recovery_legs"], legs_layout)
+        self.a_sig_legs = self.add_spinbox("a_sig_legs", initial["a_sig_legs"], legs_layout, step = 0.1)
+        self.k_drive_legs = self.add_spinbox("k_drive_legs", initial["k_drive_legs"], legs_layout, step = 0.1)
+        self.k_recovery_legs = self.add_spinbox("k_recovery_legs", initial["k_recovery_legs"], legs_layout, step = 0.1)
         self.leg_catch_Zangle = self.add_spinbox(
             "leg_catch_Zangle (deg)", initial["leg_catch_Zangle"], legs_layout
         )
@@ -93,9 +94,9 @@ class MainWindow(QMainWindow):
         trunk_box = QGroupBox("Style – Trunk")
         trunk_layout = QVBoxLayout()
 
-        self.a_sig_trunk = self.add_spinbox("a_sig_trunk", initial["a_sig_trunk"], trunk_layout)
-        self.k_drive_trunk = self.add_spinbox("k_drive_trunk", initial["k_drive_trunk"], trunk_layout)
-        self.k_recovery_trunk = self.add_spinbox("k_recovery_trunk", initial["k_recovery_trunk"], trunk_layout)
+        self.a_sig_trunk = self.add_spinbox("a_sig_trunk", initial["a_sig_trunk"], trunk_layout, step = 0.1)
+        self.k_drive_trunk = self.add_spinbox("k_drive_trunk", initial["k_drive_trunk"], trunk_layout, step = 0.1)
+        self.k_recovery_trunk = self.add_spinbox("k_recovery_trunk", initial["k_recovery_trunk"], trunk_layout, step = 0.1)
         self.trunk_catch_Zangle = self.add_spinbox(
             "trunk_catch_Zangle (deg)", initial["trunk_catch_Zangle"], trunk_layout
         )
@@ -109,9 +110,9 @@ class MainWindow(QMainWindow):
         arms_box = QGroupBox("Style – Arms")
         arms_layout = QVBoxLayout()
 
-        self.a_sig_arms = self.add_spinbox("a_sig_arms", initial["a_sig_arms"], arms_layout)
-        self.k_drive_arms = self.add_spinbox("k_drive_arms", initial["k_drive_arms"], arms_layout)
-        self.k_recovery_arms = self.add_spinbox("k_recovery_arms", initial["k_recovery_arms"], arms_layout)
+        self.a_sig_arms = self.add_spinbox("a_sig_arms", initial["a_sig_arms"], arms_layout, step = 0.1)
+        self.k_drive_arms = self.add_spinbox("k_drive_arms", initial["k_drive_arms"], arms_layout, step = 0.1)
+        self.k_recovery_arms = self.add_spinbox("k_recovery_arms", initial["k_recovery_arms"], arms_layout, step = 0.1)
         self.shoulder_elbow_Zangle = self.add_spinbox(
             "shoulder_elbow_Zangle (deg)", initial["shoulder_elbow_Zangle"], arms_layout
         )
@@ -134,7 +135,6 @@ class MainWindow(QMainWindow):
         play_box = QGroupBox("Playback")
         play_layout = QVBoxLayout()
 
-        # Transport buttons
         transport_layout = QHBoxLayout()
         self.btn_play = QPushButton("▶ Play")
         self.btn_pause = QPushButton("⏸ Pause")
@@ -146,7 +146,7 @@ class MainWindow(QMainWindow):
         play_layout.addLayout(transport_layout)
 
         # ------------------------------------------------------------
-        # FRAME STEPPING CONTROLS
+        # FRAME STEPPING
         # ------------------------------------------------------------
         step_box = QGroupBox("Frame stepping")
         step_layout = QHBoxLayout()
@@ -156,7 +156,7 @@ class MainWindow(QMainWindow):
 
         self.step_spin = QSpinBox()
         self.step_spin.setMinimum(1)
-        self.step_spin.setMaximum(10_000)
+        self.step_spin.setMaximum(10000)
         self.step_spin.setValue(1)
 
         step_layout.addWidget(self.btn_step_back)
@@ -172,7 +172,7 @@ class MainWindow(QMainWindow):
         # SPEED CONTROLS
         # ------------------------------------------------------------
         speed_box = QGroupBox("Speed")
-        speed_layout = QVBoxLayout()
+        speed_box_layout = QVBoxLayout()
 
         speed_top = QHBoxLayout()
         speed_top.addWidget(QLabel("Multiplier (×)"))
@@ -185,10 +185,10 @@ class MainWindow(QMainWindow):
 
         speed_top.addWidget(self.speed_spin)
         speed_top.addStretch()
-        speed_layout.addLayout(speed_top)
+        speed_box_layout.addLayout(speed_top)
 
-        preset_layout = QGridLayout()
         presets = [0.25, 0.5, 1.0, 1.25, 1.5, 2.0]
+        preset_layout = QGridLayout()
 
         for i, value in enumerate(presets):
             btn = QPushButton(f"{value:g}×")
@@ -196,11 +196,10 @@ class MainWindow(QMainWindow):
             btn.clicked.connect(lambda _, v=value: self.speed_spin.setValue(v))
             preset_layout.addWidget(btn, i // 3, i % 3)
 
-        speed_layout.addLayout(preset_layout)
-        speed_box.setLayout(speed_layout)
+        speed_box_layout.addLayout(preset_layout)
+        speed_box.setLayout(speed_box_layout)
         play_layout.addWidget(speed_box)
 
-        # Loop checkbox
         self.checkbox_loop = QCheckBox("Loop animation")
         self.checkbox_loop.setChecked(True)
         play_layout.addWidget(self.checkbox_loop)
@@ -214,12 +213,8 @@ class MainWindow(QMainWindow):
         # ============================================================
         right_layout = QVBoxLayout()
         self.viewer = Viewer3D(self)
-        self.viewer.loop_enabled = True
         right_layout.addWidget(self.viewer)
 
-        # ============================================================
-        # ASSEMBLE MAIN LAYOUT
-        # ============================================================
         main_layout.addLayout(left_layout, 1)
         main_layout.addLayout(right_layout, 4)
         self.setCentralWidget(main_widget)
@@ -240,31 +235,90 @@ class MainWindow(QMainWindow):
             lambda: self.viewer.step_backward(self.step_spin.value())
         )
 
-        self.checkbox_loop.stateChanged.connect(
-            lambda state: setattr(self.viewer, "loop_enabled", bool(state))
-        )
-
         self.speed_spin.valueChanged.connect(
             lambda v: setattr(self.viewer, "speed", v)
         )
+        self.checkbox_loop.stateChanged.connect(
+            lambda s: setattr(self.viewer, "loop_enabled", bool(s))
+        )
+
+
+        QTimer.singleShot(0, self.confirm_parameters)
+
 
     # ==================================================================
-    # UTILITY METHODS
+    # UTILITIES
     # ==================================================================
 
-    def add_spinbox(self, label_text, default, layout):
-        """Create a labeled QDoubleSpinBox and add it to a layout."""
+    def add_spinbox(self, label_text, default, layout, step=1.0):
+        """
+        Create a labeled QDoubleSpinBox and add it to a layout.
+
+        Parameters
+        ----------
+        label_text : str
+            Label displayed next to the spinbox.
+        default : float
+            Initial value.
+        layout : QLayout
+            Parent layout.
+        step : float, optional
+            Increment/decrement step for arrow keys (default = 1.0).
+        """
         label = QLabel(label_text)
         spin = QDoubleSpinBox()
         spin.setRange(-2000, 2000)
         spin.setDecimals(4)
+        spin.setSingleStep(step)
         spin.setValue(default)
+
         layout.addWidget(label)
         layout.addWidget(spin)
         return spin
 
+
+    # ==================================================================
+    # SIMULATION EXECUTION
+    # ==================================================================
+
+    def confirm_parameters(self):
+        """Run the simulation and load animation frames."""
+        self.show_loading()
+
+        params = self.collect_params()
+
+        def run():
+            try:
+                frames, dt = self.sim.run_simulation(params)
+
+                total_time = len(frames) * dt
+                frequency = 1.0 / dt
+
+                self.anim_duration_label.setText(
+                    f"Animation duration (s): {total_time:.3f}"
+                )
+                self.anim_frequency_label.setText(
+                    f"Animation frequency (Hz): {frequency:.3f}"
+                )
+
+                self.viewer.load_animation(frames, dt)
+                self.viewer.loop_enabled = self.checkbox_loop.isChecked()
+
+            except Exception as e:
+                 QMessageBox.critical(
+                    self,
+                    "Simulation Error",
+                    "❌ The simulation failed.\n\n"
+                    "Please check your parameters:\n\n"
+                    "Technical details:\n"
+                    f"{e}"
+                )
+            finally:
+                self.loading.close()
+
+        QTimer.singleShot(100, run)
+
     def collect_params(self):
-        """Collect GUI parameters for S2RSimulation."""
         return {
             "cadence": self.cadence.value(),
             "a_sig_legs": self.a_sig_legs.value(),
@@ -281,55 +335,16 @@ class MainWindow(QMainWindow):
             "shoulder_elbow_Zangle": self.shoulder_elbow_Zangle.value(),
         }
 
-    def set_controls_enabled(self, enabled: bool):
-        """Enable or disable all interactive widgets."""
-        widgets = [
-            self.btn_apply, self.btn_play, self.btn_pause, self.btn_reset,
-            self.btn_step_forward, self.btn_step_back,
-            self.checkbox_loop, self.speed_spin, self.step_spin
-        ]
-        for w in widgets:
-            w.setEnabled(enabled)
-
-    def show_loading(self, text="Generating simulation..."):
-        """Show a modal loading dialog while simulation runs."""
-        self.loading = QProgressDialog(text, None, 0, 0, self)
+    def show_loading(self):
+        self.loading = QProgressDialog(
+            "⏳ Running Newton solver...", None, 0, 0, self
+        )
         self.loading.setWindowModality(Qt.ApplicationModal)
         self.loading.setCancelButton(None)
         self.loading.show()
 
-    # ==================================================================
-    # SIMULATION EXECUTION
-    # ==================================================================
-
-    def confirm_parameters(self):
-        """Run the simulation and load animation frames into the viewer."""
-        self.set_controls_enabled(False)
-        self.show_loading("⏳ Running Newton solver...")
-
-        params = self.collect_params()
-
-        def run():
-            try:
-                frames, dt = self.sim.run_simulation(params)
-                self.viewer.load_animation(frames, dt)
-                self.viewer.loop_enabled = self.checkbox_loop.isChecked()
-            except Exception as e:
-                QMessageBox.critical(
-                    self,
-                    "Simulation Error",
-                    "❌ Simulation failed.\nPlease check your parameters.",
-                    str(e)
-                )
-            finally:
-                self.loading.close()
-                self.set_controls_enabled(True)
-
-        QTimer.singleShot(100, run)
-
 
 def launch_gui(yaml_file):
-    """Launch the Qt GUI application."""
     app = QApplication(sys.argv)
     window = MainWindow(yaml_file)
     window.show()
