@@ -5,11 +5,13 @@ from PyQt5.QtWidgets import QWidget, QVBoxLayout
 from PyQt5.QtCore import QTimer
 
 import pyqtgraph.opengl as gl
+import pyqtgraph as pg
 
 
 class Viewer3D(QWidget):
     """
     OpenGL-based 3D viewer for rendering and animating rowing simulations.
+    Includes synchronized 2D graph overlay in top-right corner.
 
     Design principles
     -----------------
@@ -18,6 +20,7 @@ class Viewer3D(QWidget):
     • Playback speed affects future time progression only
     • Frame stepping is deterministic and pauses playback
     • Looping behavior is consistent for both playback and stepping
+    • Graph marker synchronized with animation frame
     """
 
     def __init__(self, parent=None):
@@ -42,6 +45,36 @@ class Viewer3D(QWidget):
         grid.setSpacing(0.5, 0.5)
         self.view.addItem(grid)
 
+        # ============================================================
+        # 2D Graph Overlay (top-right corner)
+        # ============================================================
+        self.graph_widget = pg.PlotWidget()
+        self.graph_widget.setBackground('k')  # Black background
+        self.graph_widget.showGrid(x=True, y=True, alpha=0.3)
+        
+        # Position graph in top-right corner
+        self.graph_widget.setParent(self.view)
+        self.graph_widget.setGeometry(
+            self.view.width() - 320,  # x position
+            10,                        # y position
+            300,                       # width
+            200                        # height
+        )
+        
+        # Graph data
+        self.graph_curve = self.graph_widget.plot(pen=pg.mkPen('c', width=2))
+        self.graph_marker = self.graph_widget.plot(
+            pen=None,
+            symbol='o',
+            symbolSize=10,
+            symbolBrush='r'
+        )
+        
+        self.csv_data = None
+        self.x_column = 'time'
+        self.y_column = 'X_CG'
+        self.graph_visible = True
+        
         # ============================================================
         # Animation data
         # ============================================================
@@ -79,7 +112,7 @@ class Viewer3D(QWidget):
     # PUBLIC API
     # ==================================================================
 
-    def load_animation(self, frames, dt=0.02):
+    def load_animation(self, frames, dt=0.02, csv_data=None):
         """
         Load a new animation sequence into the viewer.
 
@@ -89,15 +122,19 @@ class Viewer3D(QWidget):
             List of animation frames.
         dt : float
             Physical timestep between frames (seconds).
+        csv_data : pandas.DataFrame, optional
+            CSV data for graph plotting.
         """
         self.frames = frames
         self.dt = dt
         self.total_frames = len(frames)
+        self.csv_data = csv_data
 
         self.sim_time = 0.0
         self.current_frame = 0
 
         self.reset(clear_only=True)
+        self.update_graph_plot()
 
     # ------------------------------------------------------------------
 
@@ -152,6 +189,71 @@ class Viewer3D(QWidget):
         # Redraw first frame if available
         if self.total_frames > 0:
             self.draw_segments(self.frames[self.current_frame])
+            self.update_graph_marker()
+
+    # ==================================================================
+    # GRAPH CONTROL
+    # ==================================================================
+
+    def set_graph_visible(self, visible):
+        """Show or hide the graph overlay."""
+        self.graph_visible = visible
+        self.graph_widget.setVisible(visible)
+
+    def update_graph_axes(self, x_column, y_column):
+        """
+        Update which columns to plot on the graph.
+
+        Parameters
+        ----------
+        x_column : str
+            Column name for X-axis.
+        y_column : str
+            Column name for Y-axis.
+        """
+        self.x_column = x_column
+        self.y_column = y_column
+        self.update_graph_plot()
+        self.update_graph_marker()
+
+    def update_graph_plot(self):
+        """Redraw the complete graph curve based on CSV data."""
+        if self.csv_data is None or not self.graph_visible:
+            return
+
+        try:
+            x_data = self.csv_data[self.x_column].values
+            y_data = self.csv_data[self.y_column].values
+            
+            self.graph_curve.setData(x_data, y_data)
+            
+            # Update axis labels
+            self.graph_widget.setLabel('bottom', self.x_column)
+            self.graph_widget.setLabel('left', self.y_column)
+            
+        except Exception as e:
+            print(f"Error updating graph plot: {e}")
+
+    def update_graph_marker(self):
+        """Update the position of the marker on the graph based on current frame."""
+        if self.csv_data is None or not self.graph_visible:
+            return
+
+        if self.total_frames == 0:
+            return
+
+        try:
+            # Map current frame to CSV row
+            # Assuming CSV rows correspond to animation frames
+            csv_frame_index = min(self.current_frame, len(self.csv_data) - 1)
+            
+            x_val = self.csv_data[self.x_column].iloc[csv_frame_index]
+            y_val = self.csv_data[self.y_column].iloc[csv_frame_index]
+            
+            self.graph_marker.setData([x_val], [y_val])
+            
+        except Exception as e:
+            print(f"Error updating graph marker: {e}")
 
     # ==================================================================
     # FRAME STEPPING (MANUAL NAVIGATION)
@@ -179,6 +281,7 @@ class Viewer3D(QWidget):
 
         self.sim_time = self.current_frame * self.dt
         self.draw_segments(self.frames[self.current_frame])
+        self.update_graph_marker()
 
     # ------------------------------------------------------------------
 
@@ -204,6 +307,7 @@ class Viewer3D(QWidget):
 
         self.sim_time = self.current_frame * self.dt
         self.draw_segments(self.frames[self.current_frame])
+        self.update_graph_marker()
 
     # ==================================================================
     # FRAME UPDATE LOGIC (CONTINUOUS PLAYBACK)
@@ -216,6 +320,7 @@ class Viewer3D(QWidget):
         • Real time is integrated into simulated time
         • Speed affects future progression only
         • Looping behavior applies if enabled
+        • Graph marker synchronized with animation
         """
         if self.total_frames == 0 or self.is_paused:
             return
@@ -242,6 +347,7 @@ class Viewer3D(QWidget):
 
         self.current_frame = frame_index
         self.draw_segments(self.frames[frame_index])
+        self.update_graph_marker()
 
     # ==================================================================
     # VISUAL APPEARANCE
@@ -303,3 +409,20 @@ class Viewer3D(QWidget):
                     pos=pts,
                     color=color
                 )
+
+    # ==================================================================
+    # WINDOW RESIZE HANDLER
+    # ==================================================================
+
+    def resizeEvent(self, event):
+        """Reposition graph when window is resized."""
+        super().resizeEvent(event)
+        
+        # Update graph position to stay in top-right corner
+        if hasattr(self, 'graph_widget'):
+            self.graph_widget.setGeometry(
+                self.view.width() - 320,
+                10,
+                300,
+                200
+            )

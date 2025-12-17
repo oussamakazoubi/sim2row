@@ -5,7 +5,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QDoubleSpinBox, QSpinBox,
     QPushButton, QGroupBox, QCheckBox,
-    QProgressDialog, QMessageBox
+    QProgressDialog, QMessageBox, QComboBox
 )
 from PyQt5.QtCore import Qt, QTimer
 
@@ -23,6 +23,7 @@ class MainWindow(QMainWindow):
     • Launch and manage simulations through S2RSimulation
     • Control playback and visualization via Viewer3D
     • Display simulation metadata (duration, frequency)
+    • Allow graph axis selection and display control
     """
 
     def __init__(self, yaml_file):
@@ -121,6 +122,54 @@ class MainWindow(QMainWindow):
         grid.addWidget(arms_box, 1, 0)
 
         left_layout.addLayout(grid)
+
+        # ------------------------------------------------------------
+        # GRAPH CONTROLS
+        # ------------------------------------------------------------
+        graph_box = QGroupBox("Graph Settings")
+        graph_layout = QVBoxLayout()
+
+        # Show graph checkbox
+        self.checkbox_show_graph = QCheckBox("Show graph")
+        self.checkbox_show_graph.setChecked(True)
+        graph_layout.addWidget(self.checkbox_show_graph)
+
+        # Get available columns from CSV
+        csv_columns = self.sim.get_csv_columns()
+        
+        if csv_columns:
+            # X-axis selection
+            x_axis_layout = QHBoxLayout()
+            x_axis_layout.addWidget(QLabel("X-axis:"))
+            self.combo_x_axis = QComboBox()
+            self.combo_x_axis.addItems(csv_columns)
+            # Set default to 'time' if available
+            if 'time' in csv_columns:
+                self.combo_x_axis.setCurrentText('time')
+            x_axis_layout.addWidget(self.combo_x_axis)
+            graph_layout.addLayout(x_axis_layout)
+
+            # Y-axis selection
+            y_axis_layout = QHBoxLayout()
+            y_axis_layout.addWidget(QLabel("Y-axis:"))
+            self.combo_y_axis = QComboBox()
+            self.combo_y_axis.addItems(csv_columns)
+            # Set default to second column if available
+            if len(csv_columns) > 1:
+                self.combo_y_axis.setCurrentIndex(1)
+            y_axis_layout.addWidget(self.combo_y_axis)
+            graph_layout.addLayout(y_axis_layout)
+        else:
+            # No CSV data available
+            no_data_label = QLabel("No CSV data available")
+            no_data_label.setStyleSheet("color: red; font-style: italic;")
+            graph_layout.addWidget(no_data_label)
+            self.combo_x_axis = None
+            self.combo_y_axis = None
+            self.checkbox_show_graph.setEnabled(False)
+
+        graph_box.setLayout(graph_layout)
+        left_layout.addWidget(graph_box)
 
         # ------------------------------------------------------------
         # APPLY BUTTON
@@ -242,9 +291,30 @@ class MainWindow(QMainWindow):
             lambda s: setattr(self.viewer, "loop_enabled", bool(s))
         )
 
+        # Graph controls connections
+        self.checkbox_show_graph.stateChanged.connect(self.on_graph_visibility_changed)
+        if self.combo_x_axis:
+            self.combo_x_axis.currentTextChanged.connect(self.on_graph_axis_changed)
+        if self.combo_y_axis:
+            self.combo_y_axis.currentTextChanged.connect(self.on_graph_axis_changed)
 
         QTimer.singleShot(0, self.confirm_parameters)
 
+
+    # ==================================================================
+    # GRAPH CONTROL HANDLERS
+    # ==================================================================
+
+    def on_graph_visibility_changed(self, state):
+        """Handle graph visibility checkbox changes."""
+        self.viewer.set_graph_visible(bool(state))
+
+    def on_graph_axis_changed(self):
+        """Handle graph axis selection changes."""
+        if self.combo_x_axis and self.combo_y_axis:
+            x_col = self.combo_x_axis.currentText()
+            y_col = self.combo_y_axis.currentText()
+            self.viewer.update_graph_axes(x_col, y_col)
 
     # ==================================================================
     # UTILITIES
@@ -289,7 +359,7 @@ class MainWindow(QMainWindow):
 
         def run():
             try:
-                frames, dt = self.sim.run_simulation(params)
+                frames, dt, csv_data = self.sim.run_simulation(params)
 
                 total_time = len(frames) * dt
                 frequency = 1.0 / dt
@@ -301,8 +371,16 @@ class MainWindow(QMainWindow):
                     f"Animation frequency (Hz): {frequency:.3f}"
                 )
 
-                self.viewer.load_animation(frames, dt)
+                # Load animation with CSV data
+                self.viewer.load_animation(frames, dt, csv_data)
                 self.viewer.loop_enabled = self.checkbox_loop.isChecked()
+                
+                # Set initial graph visibility and axes
+                self.viewer.set_graph_visible(self.checkbox_show_graph.isChecked())
+                if self.combo_x_axis and self.combo_y_axis:
+                    x_col = self.combo_x_axis.currentText()
+                    y_col = self.combo_y_axis.currentText()
+                    self.viewer.update_graph_axes(x_col, y_col)
 
             except Exception as e:
                  QMessageBox.critical(

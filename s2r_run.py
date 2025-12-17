@@ -2,7 +2,8 @@ import argparse
 import sys
 from boat_oars_rower_s_system import BOR_system
 import math
-
+import pandas as pd
+import os
 
 
 # ============================================================
@@ -14,11 +15,14 @@ class S2RSimulation:
     GUI only receives:
         • frames = dict(segment_name → (p1,p2))
         • dt     = physical timestep
+        • csv_data = pandas DataFrame with simulation data
     """
 
     def __init__(self, yaml_file):
         self.yaml_file = yaml_file
         self._load_bor()
+        self.csv_data = None
+        self._load_csv_data()
 
     # ------------------------------------------------------------
     def _load_bor(self):
@@ -27,6 +31,24 @@ class S2RSimulation:
         self.bor.compute_mass()
         self.bor.init_pos()
         self.bor.update_rowers_pos()
+
+    # ------------------------------------------------------------
+    def _load_csv_data(self):
+        """Load CSV data from root folder if it exists."""
+        csv_path = os.path.join(os.path.dirname(self.yaml_file), "data.csv")
+        if not os.path.exists(csv_path):
+            # Try alternative path (same directory as script)
+            csv_path = "data.csv"
+        
+        if os.path.exists(csv_path):
+            try:
+                self.csv_data = pd.read_csv(csv_path)
+            except Exception as e:
+                print(f"Warning: Could not load CSV data: {e}")
+                self.csv_data = None
+        else:
+            print("Warning: data.csv not found")
+            self.csv_data = None
 
     # ------------------------------------------------------------
     def get_initial_parameters(self):
@@ -81,7 +103,7 @@ class S2RSimulation:
     def run_simulation(self, params):
         """
         GUI calls this to animate.
-        Returns: frames, dt
+        Returns: frames, dt, csv_data
         """
         self._load_bor()
         self._apply_parameters(params)
@@ -93,8 +115,15 @@ class S2RSimulation:
 
         dt = self.bor.timestep_dtc
 
-        return frames, dt
+        return frames, dt, self.csv_data
     
+    # ------------------------------------------------------------
+    def get_csv_columns(self):
+        """Return available CSV columns for graph selection."""
+        if self.csv_data is not None:
+            return list(self.csv_data.columns)
+        return []
+
 
 # ============================================================
 #   CLI ENTRY POINT
@@ -114,7 +143,7 @@ def main():
         print("Running headless simulation...")
         sim = S2RSimulation(args.yaml)
         params = sim.get_initial_parameters()
-        frames, dt = sim.run_simulation(params)
+        frames, dt, csv_data = sim.run_simulation(params)
         print(f"Simulation completed: {len(frames)} frames, dt = {dt:.5f}s")
 
 
