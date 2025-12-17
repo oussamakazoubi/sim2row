@@ -23,6 +23,7 @@ class Viewer3D(QWidget):
     • Looping behavior is consistent for both playback and stepping
     • Graph marker synchronized with animation frame
     • Dynamic graph sizing with user control
+    • 3D cylinders for segments with spheres for head and joints
     """
 
     def __init__(self, parent=None):
@@ -39,6 +40,10 @@ class Viewer3D(QWidget):
         # ============================================================
         self.view = gl.GLViewWidget()
         self.view.setCameraPosition(distance=5, elevation=20, azimuth=30)
+        
+        # Add ambient lighting to brighten the scene
+        self.view.opts['bgcolor'] = (0.1, 0.1, 0.1, 1.0)  # Slightly lighter background
+        
         self.layout.addWidget(self.view)
 
         # Ground reference grid (purely visual, no physical meaning)
@@ -106,10 +111,13 @@ class Viewer3D(QWidget):
         self.has_printed_time = False
 
         # ============================================================
-        # OpenGL segment objects
+        # OpenGL segment objects (cylinders + spheres)
         # ============================================================
-        # Mapping: segment_name → GLLinePlotItem
+        # Mapping: segment_name → GLMeshItem (cylinder)
         self.segment_items = {}
+        
+        # Joint spheres: joint_name → GLMeshItem (sphere)
+        self.joint_spheres = {}
 
         # ============================================================
         # Timer driving playback
@@ -223,8 +231,11 @@ class Viewer3D(QWidget):
 
         for item in self.segment_items.values():
             self.view.removeItem(item)
-
         self.segment_items.clear()
+        
+        for sphere in self.joint_spheres.values():
+            self.view.removeItem(sphere)
+        self.joint_spheres.clear()
 
         # Redraw first frame if available
         if self.total_frames > 0:
@@ -421,7 +432,7 @@ class Viewer3D(QWidget):
         -----------------
         • Oars / blades / handles → red
         • Boat / hull / axes       → green
-        • Rower body segments      → yellow
+        • Rower body segments      → bright yellow/gold
         """
         lname = name.lower()
 
@@ -433,14 +444,83 @@ class Viewer3D(QWidget):
         if any(k in lname for k in ("boat", "hull", "axis")):
             return (0.0, 0.7, 0.0, 1.0)  # Green
 
-        # Rower body segments
-        return (1.0, 1.0, 0.0, 1.0)      # Yellow
+        # Rower body segments - BRIGHT YELLOW/GOLD
+        return (1.0, 0.9, 0.2, 1.0)  # Bright yellow-gold
+
+    def create_cylinder(self, p1, p2, radius=0.015):
+        """
+        Create a cylinder mesh between two points.
+        
+        Parameters
+        ----------
+        p1 : array-like
+            Start point (x, y, z)
+        p2 : array-like
+            End point (x, y, z)
+        radius : float
+            Cylinder radius (default 0.015 for slight thickness)
+        
+        Returns
+        -------
+        verts : ndarray
+            Vertex positions
+        faces : ndarray
+            Face indices
+        """
+        p1 = np.array(p1, dtype=float)
+        p2 = np.array(p2, dtype=float)
+        
+        # Cylinder direction
+        direction = p2 - p1
+        length = np.linalg.norm(direction)
+        
+        if length < 1e-6:
+            # Degenerate case - return empty mesh
+            return np.zeros((0, 3)), np.zeros((0, 3), dtype=int)
+        
+        direction = direction / length
+        
+        # Create local coordinate system
+        if abs(direction[2]) < 0.9:
+            perpendicular = np.cross(direction, np.array([0, 0, 1]))
+        else:
+            perpendicular = np.cross(direction, np.array([1, 0, 0]))
+        perpendicular = perpendicular / np.linalg.norm(perpendicular)
+        
+        perpendicular2 = np.cross(direction, perpendicular)
+        
+        # Create cylinder vertices
+        n_segments = 8  # Number of sides
+        theta = np.linspace(0, 2*np.pi, n_segments, endpoint=False)
+        
+        # Circle points
+        circle = radius * (np.outer(np.cos(theta), perpendicular) + 
+                          np.outer(np.sin(theta), perpendicular2))
+        
+        # Bottom and top circles
+        bottom_circle = p1 + circle
+        top_circle = p2 + circle
+        
+        # Vertices: bottom circle + top circle
+        verts = np.vstack([bottom_circle, top_circle])
+        
+        # Faces (triangles)
+        faces = []
+        for i in range(n_segments):
+            next_i = (i + 1) % n_segments
+            
+            # Side faces (two triangles per quad)
+            faces.append([i, next_i, n_segments + i])
+            faces.append([next_i, n_segments + next_i, n_segments + i])
+        
+        return verts, np.array(faces, dtype=int)
 
     # ------------------------------------------------------------------
 
     def draw_segments(self, segments_dict):
         """
-        Draw or update all line segments for a single animation frame.
+        Draw or update all segments as 3D cylinders.
+        Also draws spheres for head and joints.
 
         Parameters
         ----------
@@ -448,27 +528,130 @@ class Viewer3D(QWidget):
             Mapping:
                 segment_name → ((x1, y1, z1), (x2, y2, z2))
         """
+        # Update/create cylinder segments
         for name, (p1, p2) in segments_dict.items():
-            pts = np.array([p1, p2], dtype=float)
             color = self.get_segment_color(name)
+            
+            verts, faces = self.create_cylinder(p1, p2, radius=0.015)
+            
+            if len(verts) > 0:
+                if name not in self.segment_items:
+                    # Create cylinder mesh with bright appearance
+                    mesh_data = gl.MeshData(vertexes=verts, faces=faces)
+                    mesh_item = gl.GLMeshItem(
+                        meshdata=mesh_data,
+                        smooth=True,
+                        color=color,
+                        shader='balloon',  # Brighter shader
+                        glOptions='opaque'
+                    )
+                    self.view.addItem(mesh_item)
+                    self.segment_items[name] = mesh_item
+                else:
+                    # Update cylinder mesh
+                    mesh_data = gl.MeshData(vertexes=verts, faces=faces)
+                    self.segment_items[name].setMeshData(meshdata=mesh_data)
+                    self.segment_items[name].setColor(color)
+        
+        # Draw joint spheres
+        self.draw_joint_spheres(segments_dict)
 
-            if name not in self.segment_items:
-                # Create OpenGL line on first encounter
-                item = gl.GLLinePlotItem(
-                    pos=pts,
-                    width=3,
-                    antialias=True,
-                    mode="lines",
-                    color=color
+    def draw_joint_spheres(self, segments_dict):
+        """
+        Draw spheres at key joints: head, elbows, knees.
+        
+        Joint sizes
+        -----------
+        • Head: 0.08 radius (yellow)
+        • Elbows: 0.03 radius (yellow)
+        • Knees: 0.03 radius (yellow)
+        """
+        joints_to_draw = {}
+        
+        # Find head position (top of trunk/torso/body)
+        for name, (p1, p2) in segments_dict.items():
+            lname = name.lower()
+            if 'trunk' in lname or 'torso' in lname or 'body' in lname:
+                joints_to_draw['head'] = (p2, 0.08, (1.0, 1.0, 0.0, 1.0))  # Yellow
+                break
+        
+        # Find elbow and knee positions by matching segment endpoints
+        segment_list = list(segments_dict.items())
+        
+        for i, (name1, (p1_1, p2_1)) in enumerate(segment_list):
+            lname1 = name1.lower()
+            
+            for j, (name2, (p1_2, p2_2)) in enumerate(segment_list):
+                if i >= j:
+                    continue
+                    
+                lname2 = name2.lower()
+                
+                # Check for elbow (upper arm meets forearm)
+                if (('upper' in lname1 and 'arm' in lname1 and 'forearm' in lname2) or
+                    ('forearm' in lname1 and 'upper' in lname2 and 'arm' in lname2) or
+                    ('arm' in lname1 and 'forearm' in lname2) or
+                    ('forearm' in lname1 and 'arm' in lname2)):
+                    
+                    # Find connection point
+                    if np.allclose(p2_1, p1_2, atol=0.01):
+                        joints_to_draw[f'elbow_{i}_{j}'] = (p2_1, 0.03, (1.0, 1.0, 0.0, 1.0))
+                    elif np.allclose(p2_1, p2_2, atol=0.01):
+                        joints_to_draw[f'elbow_{i}_{j}'] = (p2_1, 0.03, (1.0, 1.0, 0.0, 1.0))
+                    elif np.allclose(p1_1, p1_2, atol=0.01):
+                        joints_to_draw[f'elbow_{i}_{j}'] = (p1_1, 0.03, (1.0, 1.0, 0.0, 1.0))
+                    elif np.allclose(p1_1, p2_2, atol=0.01):
+                        joints_to_draw[f'elbow_{i}_{j}'] = (p1_1, 0.03, (1.0, 1.0, 0.0, 1.0))
+                
+                # Check for knee (thigh meets shin/leg)
+                if (('thigh' in lname1 and ('shin' in lname2 or 'leg' in lname2)) or
+                    (('shin' in lname1 or 'leg' in lname1) and 'thigh' in lname2)):
+                    
+                    # Find connection point
+                    if np.allclose(p2_1, p1_2, atol=0.01):
+                        joints_to_draw[f'knee_{i}_{j}'] = (p2_1, 0.03, (1.0, 1.0, 0.0, 1.0))
+                    elif np.allclose(p2_1, p2_2, atol=0.01):
+                        joints_to_draw[f'knee_{i}_{j}'] = (p2_1, 0.03, (1.0, 1.0, 0.0, 1.0))
+                    elif np.allclose(p1_1, p1_2, atol=0.01):
+                        joints_to_draw[f'knee_{i}_{j}'] = (p1_1, 0.03, (1.0, 1.0, 0.0, 1.0))
+                    elif np.allclose(p1_1, p2_2, atol=0.01):
+                        joints_to_draw[f'knee_{i}_{j}'] = (p1_1, 0.03, (1.0, 1.0, 0.0, 1.0))
+        
+        # Remove old spheres not in current frame
+        for joint_name in list(self.joint_spheres.keys()):
+            if joint_name not in joints_to_draw:
+                self.view.removeItem(self.joint_spheres[joint_name])
+                del self.joint_spheres[joint_name]
+        
+        # Create/update spheres
+        for joint_name, (pos, radius, color) in joints_to_draw.items():
+            if joint_name not in self.joint_spheres:
+                # Create sphere mesh with bright appearance
+                md = gl.MeshData.sphere(rows=10, cols=10, radius=radius)
+                sphere = gl.GLMeshItem(
+                    meshdata=md,
+                    smooth=True,
+                    color=color,
+                    shader='balloon',  # Brighter shader
+                    glOptions='opaque'
                 )
-                self.view.addItem(item)
-                self.segment_items[name] = item
+                sphere.translate(pos[0], pos[1], pos[2])
+                self.view.addItem(sphere)
+                self.joint_spheres[joint_name] = sphere
             else:
-                # Update existing line geometry and color
-                self.segment_items[name].setData(
-                    pos=pts,
-                    color=color
+                # Update position (recreate for simplicity)
+                self.view.removeItem(self.joint_spheres[joint_name])
+                md = gl.MeshData.sphere(rows=10, cols=10, radius=radius)
+                sphere = gl.GLMeshItem(
+                    meshdata=md,
+                    smooth=True,
+                    color=color,
+                    shader='balloon',  # Brighter shader
+                    glOptions='opaque'
                 )
+                sphere.translate(pos[0], pos[1], pos[2])
+                self.view.addItem(sphere)
+                self.joint_spheres[joint_name] = sphere
 
     # ==================================================================
     # WINDOW RESIZE HANDLER
