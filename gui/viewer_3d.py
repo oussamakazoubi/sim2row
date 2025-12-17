@@ -1,8 +1,9 @@
 import time
 import numpy as np
 
-from PyQt5.QtWidgets import QWidget, QVBoxLayout
-from PyQt5.QtCore import QTimer
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel
+from PyQt5.QtCore import QTimer, Qt
+from PyQt5.QtGui import QFont
 
 import pyqtgraph.opengl as gl
 import pyqtgraph as pg
@@ -21,6 +22,7 @@ class Viewer3D(QWidget):
     • Frame stepping is deterministic and pauses playback
     • Looping behavior is consistent for both playback and stepping
     • Graph marker synchronized with animation frame
+    • Dynamic graph sizing with user control
     """
 
     def __init__(self, parent=None):
@@ -52,14 +54,14 @@ class Viewer3D(QWidget):
         self.graph_widget.setBackground('k')  # Black background
         self.graph_widget.showGrid(x=True, y=True, alpha=0.3)
         
+        # Default graph dimensions
+        self.graph_default_width = 300
+        self.graph_default_height = 200
+        self.graph_scale = 1.0  # Current scale factor
+        
         # Position graph in top-right corner
         self.graph_widget.setParent(self.view)
-        self.graph_widget.setGeometry(
-            self.view.width() - 320,  # x position
-            10,                        # y position
-            300,                       # width
-            200                        # height
-        )
+        self._update_graph_geometry()
         
         # Graph data
         self.graph_curve = self.graph_widget.plot(pen=pg.mkPen('c', width=2))
@@ -69,6 +71,13 @@ class Viewer3D(QWidget):
             symbolSize=10,
             symbolBrush='r'
         )
+        
+        # Value display label (below the graph widget)
+        self.value_display = QLabel(self.view)
+        self.value_display.setStyleSheet("color: yellow; background-color: rgba(0, 0, 0, 100); padding: 2px;")
+        self.value_display.setFont(QFont('Arial', 9))
+        self.value_display.setAlignment(Qt.AlignCenter)
+        self._update_value_display_position()
         
         self.csv_data = None
         self.x_column = 'time'
@@ -107,6 +116,37 @@ class Viewer3D(QWidget):
         # ============================================================
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.update_frame)
+
+    # ==================================================================
+    # PRIVATE HELPER - GRAPH GEOMETRY
+    # ==================================================================
+
+    def _update_graph_geometry(self):
+        """Update graph widget size and position based on current scale."""
+        width = int(self.graph_default_width * self.graph_scale)
+        height = int(self.graph_default_height * self.graph_scale)
+        
+        self.graph_widget.setGeometry(
+            self.view.width() - width - 20,  # x position (20px margin)
+            10,                               # y position
+            width,
+            height
+        )
+        
+        # Update value display position when graph moves
+        if hasattr(self, 'value_display'):
+            self._update_value_display_position()
+
+    def _update_value_display_position(self):
+        """Position the value display label below the graph."""
+        graph_geom = self.graph_widget.geometry()
+        # Position below the graph
+        self.value_display.setGeometry(
+            graph_geom.x(),
+            graph_geom.y() + graph_geom.height() + 2,
+            graph_geom.width(),
+            20
+        )
 
     # ==================================================================
     # PUBLIC API
@@ -199,6 +239,19 @@ class Viewer3D(QWidget):
         """Show or hide the graph overlay."""
         self.graph_visible = visible
         self.graph_widget.setVisible(visible)
+        self.value_display.setVisible(visible)
+
+    def set_graph_size_scale(self, scale):
+        """
+        Set the graph size scale factor.
+
+        Parameters
+        ----------
+        scale : float
+            Scale factor (e.g., 1.0 = 100%, 0.5 = 50%, 2.0 = 200%)
+        """
+        self.graph_scale = scale
+        self._update_graph_geometry()
 
     def update_graph_axes(self, x_column, y_column):
         """
@@ -251,6 +304,13 @@ class Viewer3D(QWidget):
             y_val = self.csv_data[self.y_column].iloc[csv_frame_index]
             
             self.graph_marker.setData([x_val], [y_val])
+            
+            # Format values intelligently: remove unnecessary trailing zeros
+            x_str = f"{x_val:g}"
+            y_str = f"{y_val:g}"
+            
+            # Update value display
+            self.value_display.setText(f"x = {x_str}   y = {y_str}")
             
         except Exception as e:
             print(f"Error updating graph marker: {e}")
@@ -420,9 +480,4 @@ class Viewer3D(QWidget):
         
         # Update graph position to stay in top-right corner
         if hasattr(self, 'graph_widget'):
-            self.graph_widget.setGeometry(
-                self.view.width() - 320,
-                10,
-                300,
-                200
-            )
+            self._update_graph_geometry()

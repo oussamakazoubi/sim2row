@@ -5,7 +5,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QDoubleSpinBox, QSpinBox,
     QPushButton, QGroupBox, QCheckBox,
-    QProgressDialog, QMessageBox, QComboBox
+    QProgressDialog, QMessageBox, QComboBox, QSlider
 )
 from PyQt5.QtCore import Qt, QTimer
 
@@ -24,6 +24,7 @@ class MainWindow(QMainWindow):
     • Control playback and visualization via Viewer3D
     • Display simulation metadata (duration, frequency)
     • Allow graph axis selection and display control
+    • Allow dynamic graph size adjustment
     """
 
     def __init__(self, yaml_file):
@@ -159,6 +160,27 @@ class MainWindow(QMainWindow):
                 self.combo_y_axis.setCurrentIndex(1)
             y_axis_layout.addWidget(self.combo_y_axis)
             graph_layout.addLayout(y_axis_layout)
+
+            # Graph size slider
+            size_label = QLabel("Graph size:")
+            graph_layout.addWidget(size_label)
+            
+            size_slider_layout = QHBoxLayout()
+            self.graph_size_slider = QSlider(Qt.Horizontal)
+            self.graph_size_slider.setMinimum(50)   # 50% of default size
+            self.graph_size_slider.setMaximum(200)  # 200% of default size
+            self.graph_size_slider.setValue(100)    # 100% = default
+            self.graph_size_slider.setTickPosition(QSlider.TicksBelow)
+            self.graph_size_slider.setTickInterval(25)
+            
+            self.graph_size_label = QLabel("100%")
+            self.graph_size_label.setMinimumWidth(45)
+            self.graph_size_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            
+            size_slider_layout.addWidget(self.graph_size_slider)
+            size_slider_layout.addWidget(self.graph_size_label)
+            graph_layout.addLayout(size_slider_layout)
+
         else:
             # No CSV data available
             no_data_label = QLabel("No CSV data available")
@@ -167,6 +189,7 @@ class MainWindow(QMainWindow):
             self.combo_x_axis = None
             self.combo_y_axis = None
             self.checkbox_show_graph.setEnabled(False)
+            self.graph_size_slider = None
 
         graph_box.setLayout(graph_layout)
         left_layout.addWidget(graph_box)
@@ -297,6 +320,8 @@ class MainWindow(QMainWindow):
             self.combo_x_axis.currentTextChanged.connect(self.on_graph_axis_changed)
         if self.combo_y_axis:
             self.combo_y_axis.currentTextChanged.connect(self.on_graph_axis_changed)
+        if self.graph_size_slider:
+            self.graph_size_slider.valueChanged.connect(self.on_graph_size_changed)
 
         QTimer.singleShot(0, self.confirm_parameters)
 
@@ -315,6 +340,14 @@ class MainWindow(QMainWindow):
             x_col = self.combo_x_axis.currentText()
             y_col = self.combo_y_axis.currentText()
             self.viewer.update_graph_axes(x_col, y_col)
+
+    def on_graph_size_changed(self, value):
+        """Handle graph size slider changes."""
+        # Update label to show percentage
+        self.graph_size_label.setText(f"{value}%")
+        
+        # Update viewer graph size (value is percentage: 50-200)
+        self.viewer.set_graph_size_scale(value / 100.0)
 
     # ==================================================================
     # UTILITIES
@@ -381,6 +414,11 @@ class MainWindow(QMainWindow):
                     x_col = self.combo_x_axis.currentText()
                     y_col = self.combo_y_axis.currentText()
                     self.viewer.update_graph_axes(x_col, y_col)
+                
+                # Set initial graph size
+                if self.graph_size_slider:
+                    scale = self.graph_size_slider.value() / 100.0
+                    self.viewer.set_graph_size_scale(scale)
 
             except Exception as e:
                  QMessageBox.critical(
