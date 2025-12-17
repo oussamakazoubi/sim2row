@@ -421,7 +421,7 @@ class Viewer3D(QWidget):
         -----------------
         • Oars / blades / handles → red
         • Boat / hull / axes       → green
-        • Rower body segments      → white
+        • Rower body segments      → yellow
         """
         lname = name.lower()
 
@@ -434,7 +434,7 @@ class Viewer3D(QWidget):
             return (0.0, 0.7, 0.0, 1.0)  # Green
 
         # Rower body segments
-        return (1.0, 1.0, 1.0, 1.0)      # White
+        return (1.0, 1.0, 0.0, 1.0)      # Yellow
 
     # ------------------------------------------------------------------
 
