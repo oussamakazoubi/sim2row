@@ -295,6 +295,20 @@ class Viewer3D(QWidget):
             self.graph_widget.setLabel('bottom', self.x_column)
             self.graph_widget.setLabel('left', self.y_column)
             
+            # Set FIXED axis ranges with padding (don't auto-scale)
+            x_min, x_max = x_data.min(), x_data.max()
+            y_min, y_max = y_data.min(), y_data.max()
+            
+            # Add 5% padding on each side
+            x_padding = (x_max - x_min) * 0.05
+            y_padding = (y_max - y_min) * 0.05
+            
+            self.graph_widget.setXRange(x_min - x_padding, x_max + x_padding, padding=0)
+            self.graph_widget.setYRange(y_min - y_padding, y_max + y_padding, padding=0)
+            
+            # Disable auto-range
+            self.graph_widget.enableAutoRange(False, False)
+            
         except Exception as e:
             print(f"Error updating graph plot: {e}")
 
@@ -519,8 +533,8 @@ class Viewer3D(QWidget):
 
     def draw_segments(self, segments_dict):
         """
-        Draw or update all segments as 3D cylinders.
-        Also draws spheres for head and joints.
+        Draw or update all segments.
+        Uses 3D cylinders for specific body/oar segments, flat lines for others.
 
         Parameters
         ----------
@@ -528,30 +542,58 @@ class Viewer3D(QWidget):
             Mapping:
                 segment_name → ((x1, y1, z1), (x2, y2, z2))
         """
-        # Update/create cylinder segments
+        # List of segments that should be rendered as cylinders
+        cylinder_segments = {
+            'leg_R', 'leg_L', 'thigh_L', 'thigh_R', 'foot_L', 'foot_R',
+            'pelvis', 'abdomen', 'thorax', 'upper_arm_R', 'upper_arm_L',
+            'forearm_hand_R', 'forearm_hand_L', 'neck_head',
+            'oar_R', 'oar_L', 'blade_R', 'blade_L', 'boat'
+        }
+        
         for name, (p1, p2) in segments_dict.items():
             color = self.get_segment_color(name)
             
-            verts, faces = self.create_cylinder(p1, p2, radius=0.015)
-            
-            if len(verts) > 0:
+            # Check if this segment should be a cylinder
+            if name in cylinder_segments:
+                # Render as 3D cylinder
+                verts, faces = self.create_cylinder(p1, p2, radius=0.015)
+                
+                if len(verts) > 0:
+                    if name not in self.segment_items:
+                        # Create cylinder mesh
+                        mesh_data = gl.MeshData(vertexes=verts, faces=faces)
+                        mesh_item = gl.GLMeshItem(
+                            meshdata=mesh_data,
+                            smooth=True,
+                            color=color,
+                            shader='balloon',
+                            glOptions='opaque'
+                        )
+                        self.view.addItem(mesh_item)
+                        self.segment_items[name] = mesh_item
+                    else:
+                        # Update cylinder mesh
+                        mesh_data = gl.MeshData(vertexes=verts, faces=faces)
+                        self.segment_items[name].setMeshData(meshdata=mesh_data)
+                        self.segment_items[name].setColor(color)
+            else:
+                # Render as flat line (original style)
+                pts = np.array([p1, p2], dtype=float)
+                
                 if name not in self.segment_items:
-                    # Create cylinder mesh with bright appearance
-                    mesh_data = gl.MeshData(vertexes=verts, faces=faces)
-                    mesh_item = gl.GLMeshItem(
-                        meshdata=mesh_data,
-                        smooth=True,
-                        color=color,
-                        shader='balloon',  # Brighter shader
-                        glOptions='opaque'
+                    # Create line item
+                    item = gl.GLLinePlotItem(
+                        pos=pts,
+                        width=3,
+                        antialias=True,
+                        mode="lines",
+                        color=color
                     )
-                    self.view.addItem(mesh_item)
-                    self.segment_items[name] = mesh_item
+                    self.view.addItem(item)
+                    self.segment_items[name] = item
                 else:
-                    # Update cylinder mesh
-                    mesh_data = gl.MeshData(vertexes=verts, faces=faces)
-                    self.segment_items[name].setMeshData(meshdata=mesh_data)
-                    self.segment_items[name].setColor(color)
+                    # Update existing line
+                    self.segment_items[name].setData(pos=pts, color=color)
         
         # Draw joint spheres
         self.draw_joint_spheres(segments_dict)
@@ -562,17 +604,18 @@ class Viewer3D(QWidget):
         
         Joint sizes
         -----------
-        • Head: 0.08 radius (yellow)
+        • Head: 0.12 radius (BIG yellow ball - trunk goes inside)
         • Elbows: 0.03 radius (yellow)
         • Knees: 0.03 radius (yellow)
         """
         joints_to_draw = {}
         
         # Find head position (top of trunk/torso/body)
+        # BIG head sphere - trunk cylinder goes inside it
         for name, (p1, p2) in segments_dict.items():
             lname = name.lower()
             if 'trunk' in lname or 'torso' in lname or 'body' in lname:
-                joints_to_draw['head'] = (p2, 0.08, (1.0, 1.0, 0.0, 1.0))  # Yellow
+                joints_to_draw['head'] = (p2, 0.12, (1.0, 1.0, 0.0, 1.0))  # BIG yellow head
                 break
         
         # Find elbow and knee positions by matching segment endpoints

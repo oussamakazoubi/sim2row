@@ -1,13 +1,15 @@
 import sys
+import locale
 
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget,
     QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QDoubleSpinBox, QSpinBox,
     QPushButton, QGroupBox, QCheckBox,
-    QProgressDialog, QMessageBox, QComboBox, QSlider
+    QProgressDialog, QMessageBox, QComboBox, QSlider, QScrollArea
 )
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import Qt, QTimer, QLocale
+from PyQt5.QtGui import QDoubleValidator
 
 from gui.viewer_3d import Viewer3D
 from s2r_run import S2RSimulation
@@ -25,6 +27,8 @@ class MainWindow(QMainWindow):
     • Display simulation metadata (duration, frequency)
     • Allow graph axis selection and display control
     • Allow dynamic graph size adjustment
+    • Support both comma and dot as decimal separator
+    • Scrollable left panel for small screens
     """
 
     def __init__(self, yaml_file):
@@ -47,9 +51,18 @@ class MainWindow(QMainWindow):
         main_layout = QHBoxLayout(main_widget)
 
         # ============================================================
-        # LEFT PANEL — CONTROLS
+        # LEFT PANEL — CONTROLS (with scroll area)
         # ============================================================
-        left_layout = QVBoxLayout()
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll_area.setMinimumWidth(400)  # Ensure enough width for content + scrollbar
+        
+        left_panel_widget = QWidget()
+        left_panel_widget.setMinimumWidth(380)  # Content width
+        left_layout = QVBoxLayout(left_panel_widget)
+        
         grid = QGridLayout()
 
         # ------------------------------------------------------------
@@ -254,6 +267,21 @@ class MainWindow(QMainWindow):
         self.speed_spin.setDecimals(2)
         self.speed_spin.setSingleStep(0.05)
         self.speed_spin.setValue(1.0)
+        # Allow both comma and dot
+        self.speed_spin.setLocale(QLocale.c())
+        
+        # Override to accept comma as decimal separator
+        original_validate = self.speed_spin.validate
+        def custom_validate(input_str, pos):
+            modified_input = input_str.replace(',', '.')
+            return original_validate(modified_input, pos)
+        self.speed_spin.validate = custom_validate
+        
+        original_valueFromText = self.speed_spin.valueFromText
+        def custom_valueFromText(text):
+            modified_text = text.replace(',', '.')
+            return original_valueFromText(modified_text)
+        self.speed_spin.valueFromText = custom_valueFromText
 
         speed_top.addWidget(self.speed_spin)
         speed_top.addStretch()
@@ -279,6 +307,9 @@ class MainWindow(QMainWindow):
         play_box.setLayout(play_layout)
         left_layout.addWidget(play_box)
         left_layout.addStretch()
+        
+        # Set the widget for scroll area
+        scroll_area.setWidget(left_panel_widget)
 
         # ============================================================
         # RIGHT PANEL — 3D VIEWER
@@ -287,7 +318,7 @@ class MainWindow(QMainWindow):
         self.viewer = Viewer3D(self)
         right_layout.addWidget(self.viewer)
 
-        main_layout.addLayout(left_layout, 1)
+        main_layout.addWidget(scroll_area, 1)
         main_layout.addLayout(right_layout, 4)
         self.setCentralWidget(main_widget)
 
@@ -356,6 +387,7 @@ class MainWindow(QMainWindow):
     def add_spinbox(self, label_text, default, layout, step=1.0):
         """
         Create a labeled QDoubleSpinBox and add it to a layout.
+        Accepts both comma and dot as decimal separator.
 
         Parameters
         ----------
@@ -374,6 +406,27 @@ class MainWindow(QMainWindow):
         spin.setDecimals(4)
         spin.setSingleStep(step)
         spin.setValue(default)
+        
+        # Use C locale (dot as decimal separator)
+        spin.setLocale(QLocale.c())
+        
+        # Override textFromValue to handle comma input
+        original_validate = spin.validate
+        def custom_validate(input_str, pos):
+            # Replace comma with dot before validation
+            modified_input = input_str.replace(',', '.')
+            return original_validate(modified_input, pos)
+        
+        spin.validate = custom_validate
+        
+        # Override valueFromText to handle comma
+        original_valueFromText = spin.valueFromText
+        def custom_valueFromText(text):
+            # Replace comma with dot before conversion
+            modified_text = text.replace(',', '.')
+            return original_valueFromText(modified_text)
+        
+        spin.valueFromText = custom_valueFromText
 
         layout.addWidget(label)
         layout.addWidget(spin)
